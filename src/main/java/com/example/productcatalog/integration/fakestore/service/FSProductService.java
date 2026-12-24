@@ -72,6 +72,11 @@ public class FSProductService implements IProductService {
         return result;
     }
 
+    @Override
+    public List<ProductDto> getProductsByCategoryId(String categoryId) {
+        throw new IllegalArgumentException("FakeStore does not support filtering by category UUID");
+    }
+
     /**
      * FakeStore has no batch endpoint, so each product is fetched individually.
      * Missing IDs are skipped, matching the database implementation (findAllById).

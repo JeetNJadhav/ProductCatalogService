@@ -1,0 +1,80 @@
+package com.example.productcatalog;
+
+import com.example.productcatalog.controllers.CategoryController;
+import com.example.productcatalog.controllers.ProductController;
+import com.example.productcatalog.dtos.CategoryDto;
+import com.example.productcatalog.dtos.ProductDto;
+import com.example.productcatalog.mapper.CategoryMapper;
+import com.example.productcatalog.mapper.ProductMapper;
+import com.example.productcatalog.models.Category;
+import com.example.productcatalog.models.Product;
+import com.example.productcatalog.repository.CategoryRepository;
+import com.example.productcatalog.repository.ProductRepository;
+import com.example.productcatalog.services.CategoryService;
+import com.example.productcatalog.services.DbProductService;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+
+import java.util.List;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+class CategoryBrowsingTest {
+
+    private final CategoryRepository categories = mock(CategoryRepository.class);
+    private final ProductRepository products = mock(ProductRepository.class);
+    private final CategoryMapper mapper = new CategoryMapper();
+    private final CategoryController categoryController =
+            new CategoryController(new CategoryService(categories, mapper));
+    private final ProductController productController =
+            new ProductController(new DbProductService(products, categories, new ProductMapper(mapper)));
+
+    @Test
+    void createAndListReturnTheSavedCategoryId() {
+        CategoryDto request = new CategoryDto();
+        request.setName("Phones");
+        Category saved = mapper.toEntity(request);
+        saved.setId(UUID.randomUUID());
+        when(categories.save(any(Category.class))).thenReturn(saved);
+        when(categories.findAll()).thenReturn(List.of(saved));
+
+        ResponseEntity<CategoryDto> response = categoryController.addCategory(request);
+        assertEquals(HttpStatus.CREATED, response.getStatusCode());
+        assertEquals(saved.getId(), response.getBody().getId());
+        assertEquals(saved.getId(), categoryController.getAllCategories().getBody().get(0).getId());
+    }
+
+    @Test
+    void missingFilterReturnsAllProducts() {
+        when(products.findAll()).thenReturn(List.of(new Product(), new Product()));
+        assertEquals(2, productController.getAllProducts(null).getBody().size());
+    }
+
+    @Test
+    void categoryFilterUsesTheRequestedIdAndMapsTheCategory() {
+        Category category = new Category();
+        category.setId(UUID.randomUUID());
+        Product phone = new Product();
+        phone.setName("Phone");
+        phone.getCategories().add(category);
+        when(products.findByCategories_Id(category.getId())).thenReturn(List.of(phone));
+
+        List<ProductDto> result = productController.getAllProducts(category.getId().toString()).getBody();
+        assertEquals(1, result.size());
+        assertEquals("Phone", result.get(0).getName());
+        assertEquals(category.getId(), result.get(0).getCategories().get(0).getId());
+    }
+
+    @Test
+    void invalidFilterDoesNotQueryTheDatabase() {
+        assertThrows(IllegalArgumentException.class, () -> productController.getAllProducts("invalid"));
+        verifyNoInteractions(products);
+    }
+}

@@ -60,6 +60,18 @@ public class DbProductService implements IProductService {
 
     @Override
     @Transactional(readOnly = true)
+    public List<ProductDto> getProductsByCategoryId(String categoryId) {
+        UUID categoryUuid;
+        try {
+            categoryUuid = UUID.fromString(categoryId);
+        } catch (IllegalArgumentException exception) {
+            throw new IllegalArgumentException("Invalid category ID");
+        }
+        return toDtos(productRepository.findByCategories_Id(categoryUuid));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public List<ProductDto> getAllProductsById(List<String> productIds) {
         List<UUID> uuids = new ArrayList<>();
         for (String productId : productIds) {
