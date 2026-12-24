@@ -1,6 +1,7 @@
 package com.example.productcatalog.services;
 
 import com.example.productcatalog.dtos.ProductDto;
+import com.example.productcatalog.models.Product;
 
 import java.util.List;
 
@@ -30,4 +31,6 @@ public interface IProductService {
     ProductDto replaceProduct(String id, ProductDto product);
 
     void deleteProductById(String id);
+
+    ProductDto getProductDetailsBasedOnUserRole(String productId, String userId);
 }

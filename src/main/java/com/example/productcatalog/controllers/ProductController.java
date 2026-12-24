@@ -1,6 +1,7 @@
 package com.example.productcatalog.controllers;
 
 import com.example.productcatalog.dtos.ProductDto;
+import com.example.productcatalog.models.Product;
 import com.example.productcatalog.services.IProductService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -71,5 +72,13 @@ public class ProductController {
     public ResponseEntity<Void> deleteProductById(@PathVariable("productId") String productId) {
         productService.deleteProductById(productId);
         return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/{productId}/uid/{userId}")
+    public ProductDto getProductDetailsBasedOnUserRole(
+            @PathVariable("productId") String pid,
+            @PathVariable("userId") String uid
+    ){
+        return productService.getProductDetailsBasedOnUserRole(pid, uid);
     }
 }
