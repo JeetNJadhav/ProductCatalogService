@@ -2,25 +2,19 @@ package com.example.productcatalog.services;
 
 import com.example.productcatalog.dtos.CategoryDto;
 import com.example.productcatalog.dtos.ProductDto;
-import com.example.productcatalog.dtos.UserDto;
 import com.example.productcatalog.exception.InvalidProductIdException;
 import com.example.productcatalog.exception.ProductNotFoundException;
 import com.example.productcatalog.mapper.ProductMapper;
 import com.example.productcatalog.models.Category;
 import com.example.productcatalog.models.Product;
-import com.example.productcatalog.models.Visibility;
 import com.example.productcatalog.repository.CategoryRepository;
 import com.example.productcatalog.repository.ProductRepository;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.boot.web.client.RestTemplateBuilder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.client.RestTemplate;
 
-import javax.swing.text.html.Option;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -38,18 +32,15 @@ public class DbProductService implements IProductService {
     private final ProductRepository productRepository;
     private final CategoryRepository categoryRepository;
     private final ProductMapper productMapper;
-    private final RestTemplate restTemplate;
 
     public DbProductService(
             ProductRepository productRepository,
             CategoryRepository categoryRepository,
-            ProductMapper productMapper,
-            RestTemplate restTemplate
+            ProductMapper productMapper
     ) {
         this.productRepository = productRepository;
         this.categoryRepository = categoryRepository;
         this.productMapper = productMapper;
-        this.restTemplate = restTemplate;
     }
 
     // Read methods run inside a read-only transaction so the lazy collections
@@ -105,24 +96,6 @@ public class DbProductService implements IProductService {
             throw new ProductNotFoundException(productId);
         }
         productRepository.deleteById(productId);
-    }
-
-    @Override
-    public ProductDto getProductDetailsBasedOnUserRole(String productId, String userId) {
-        UUID productUUID = UUID.fromString(productId);
-        Optional<Product> product = productRepository.findById(productUUID);
-        if(product.isPresent() && product.get().getVisibility() == Visibility.PUBLIC){
-            return productMapper.toDto(product.get());
-        }
-
-        if(product.get().getVisibility() == Visibility.PRIVATE){
-            UserDto userDto = restTemplate.getForObject("http://UserAuthService/users/{userId}", UserDto.class, userId);
-            if(userDto != null && userDto.getRoles().contains("ROLE_ADMIN")){
-                System.out.println(userDto.getEmailId());
-                return productMapper.toDto(product.get());
-            }
-        }
-        return null;
     }
 
     private Product findProduct(UUID productId) {

@@ -7,7 +7,6 @@ import com.example.productcatalog.exception.ProductSourceUnavailableException;
 import com.example.productcatalog.integration.fakestore.client.FakeStoreApiClient;
 import com.example.productcatalog.integration.fakestore.dto.FakeStoreProductDto;
 import com.example.productcatalog.integration.fakestore.mapper.FakeStoreMapper;
-import com.example.productcatalog.models.Product;
 import com.example.productcatalog.services.IProductService;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
@@ -153,11 +152,6 @@ public class FSProductService implements IProductService {
         if (deleted == null) {
             throw new ProductNotFoundException(productId);
         }
-    }
-
-    @Override
-    public ProductDto getProductDetailsBasedOnUserRole(String productId, String userId) {
-        throw new RuntimeException("FakeStore doesn't support this");
     }
 
     private Long toLong(String id) {

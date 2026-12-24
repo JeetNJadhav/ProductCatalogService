@@ -1,9 +1,7 @@
 package com.example.productcatalog.integration.fakestore.client;
 
 import com.example.productcatalog.integration.fakestore.dto.FakeStoreProductDto;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.boot.web.client.RestTemplateBuilder;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
 import org.springframework.lang.Nullable;
@@ -12,8 +10,6 @@ import org.springframework.web.client.RequestCallback;
 import org.springframework.web.client.ResponseExtractor;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
-
-import java.time.Duration;
 
 /**
  * Thin HTTP client for the FakeStore API. Only talks HTTP and FakeStore DTOs;
@@ -25,15 +21,8 @@ public class FakeStoreApiClient {
 
     private final RestTemplate restTemplate;
 
-    public FakeStoreApiClient(
-            RestTemplateBuilder restTemplateBuilder,
-            @Value("${fakestore.base-url:https://fakestoreapi.com}") String baseUrl
-    ) {
-        this.restTemplate = restTemplateBuilder
-                .rootUri(baseUrl)
-                .setConnectTimeout(Duration.ofSeconds(5))
-                .setReadTimeout(Duration.ofSeconds(10))
-                .build();
+    public FakeStoreApiClient(RestTemplate restTemplate) {
+        this.restTemplate = restTemplate;
     }
 
     private <T> ResponseEntity<T> requestForEntity(HttpMethod httpMethod, String url, @Nullable Object request, Class<T> responseType, Object... uriVariables) throws RestClientException {
