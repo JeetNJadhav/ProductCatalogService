@@ -49,14 +49,20 @@ public class ProductSearchService {
     public ProductSearchResponseDto searchProducts(ProductSearchRequestDto request) {
         validateRequest(request);
         NativeQuery query = buildQuery(request);
+        SearchHits<ProductDocument> searchHits = executeSearch(query);
+        return toResponse(request, searchHits);
+    }
 
-        SearchHits<ProductDocument> searchHits;
+    private SearchHits<ProductDocument> executeSearch(NativeQuery query) {
         try {
-            searchHits = elasticsearchOperations.search(query, ProductDocument.class);
+            return elasticsearchOperations.search(query, ProductDocument.class);
         } catch (RuntimeException exception) {
             throw new SearchUnavailableException("Product search is unavailable. Please try again later.", exception);
         }
+    }
 
+    private ProductSearchResponseDto toResponse(ProductSearchRequestDto request,
+                                                SearchHits<ProductDocument> searchHits) {
         List<ProductSummaryDto> products = new ArrayList<>();
         for (SearchHit<ProductDocument> hit : searchHits) {
             products.add(productDocumentMapper.toSummary(hit.getContent()));
@@ -66,64 +72,55 @@ public class ProductSearchService {
         response.setProducts(products);
         response.setPage(request.getPage());
         response.setSize(request.getSize());
-        response.setTotalElements(searchHits.getTotalHits());
         long totalHits = searchHits.getTotalHits();
+        response.setTotalElements(totalHits);
         response.setTotalPages(totalHits / request.getSize()
                 + (totalHits % request.getSize() == 0 ? 0 : 1));
         return response;
     }
 
     private void validateRequest(ProductSearchRequestDto request) {
-        if (request.getPage() < 0 || request.getSize() < 1 || request.getSize() > MAX_PAGE_SIZE
-                || ((long) request.getPage() + 1) * request.getSize() > MAX_RESULT_WINDOW) {
+        validatePagination(request.getPage(), request.getSize());
+        validatePriceRange(request.getMinPrice(), request.getMaxPrice());
+        normalizeCategoryId(request);
+    }
+
+    private void validatePagination(int page, int size) {
+        boolean invalidPage = page < 0 || size < 1 || size > MAX_PAGE_SIZE;
+        long requestedHits = ((long) page + 1) * size;
+        if (invalidPage || requestedHits > MAX_RESULT_WINDOW) {
             throw new IllegalArgumentException("Invalid pagination parameters (maximum result window: 10000)");
         }
-        if (request.getMinPrice() != null && request.getMinPrice().compareTo(BigDecimal.ZERO) < 0
-                || request.getMaxPrice() != null && request.getMaxPrice().compareTo(BigDecimal.ZERO) < 0) {
+    }
+
+    private void validatePriceRange(BigDecimal minPrice, BigDecimal maxPrice) {
+        if (isNegative(minPrice) || isNegative(maxPrice)) {
             throw new IllegalArgumentException("Price cannot be negative");
         }
-        if (request.getMinPrice() != null && request.getMaxPrice() != null
-                && request.getMinPrice().compareTo(request.getMaxPrice()) > 0) {
+        if (minPrice != null && maxPrice != null && minPrice.compareTo(maxPrice) > 0) {
             throw new IllegalArgumentException("Minimum price cannot exceed maximum price");
         }
-        if (hasText(request.getCategoryId())) {
-            try {
-                request.setCategoryId(UUID.fromString(request.getCategoryId().trim()).toString());
-            } catch (IllegalArgumentException exception) {
-                throw new IllegalArgumentException("Invalid category ID");
-            }
+    }
+
+    private boolean isNegative(BigDecimal price) {
+        return price != null && price.compareTo(BigDecimal.ZERO) < 0;
+    }
+
+    private void normalizeCategoryId(ProductSearchRequestDto request) {
+        if (!hasText(request.getCategoryId())) {
+            return;
+        }
+        try {
+            request.setCategoryId(UUID.fromString(request.getCategoryId().trim()).toString());
+        } catch (IllegalArgumentException exception) {
+            throw new IllegalArgumentException("Invalid category ID");
         }
     }
 
     private NativeQuery buildQuery(ProductSearchRequestDto request) {
         BoolQuery.Builder queryBuilder = new BoolQuery.Builder();
-        if (hasText(request.getKeyword())) {
-            MultiMatchQuery searchQuery = new MultiMatchQuery.Builder()
-                    .query(request.getKeyword().trim())
-                    .fields("name^3", "brand^2", "description")
-                    .fuzziness("AUTO")
-                    .build();
-            queryBuilder.must(new Query.Builder().multiMatch(searchQuery).build());
-        } else {
-            queryBuilder.must(new Query.Builder().matchAll(new MatchAllQuery.Builder().build()).build());
-        }
-
-        if (hasText(request.getCategoryId())) {
-            queryBuilder.filter(exactMatch("categoryIds", request.getCategoryId()));
-        }
-        if (hasText(request.getBrand())) {
-            queryBuilder.filter(exactMatch("brand.keyword", request.getBrand().trim()));
-        }
-        if (request.getMinPrice() != null || request.getMaxPrice() != null) {
-            RangeQuery.Builder priceQuery = new RangeQuery.Builder().field("price");
-            if (request.getMinPrice() != null) {
-                priceQuery.gte(JsonData.of(request.getMinPrice()));
-            }
-            if (request.getMaxPrice() != null) {
-                priceQuery.lte(JsonData.of(request.getMaxPrice()));
-            }
-            queryBuilder.filter(new Query.Builder().range(priceQuery.build()).build());
-        }
+        queryBuilder.must(buildKeywordQuery(request.getKeyword()));
+        addFilters(queryBuilder, request);
 
         return NativeQuery.builder()
                 .withQuery(new Query.Builder().bool(queryBuilder.build()).build())
@@ -133,49 +130,80 @@ public class ProductSearchService {
                 .build();
     }
 
+    private Query buildKeywordQuery(String keyword) {
+        if (!hasText(keyword)) {
+            return new Query.Builder().matchAll(new MatchAllQuery.Builder().build()).build();
+        }
+
+        MultiMatchQuery searchQuery = new MultiMatchQuery.Builder()
+                .query(keyword.trim())
+                .fields("name^3", "brand^2", "description")
+                .fuzziness("AUTO")
+                .build();
+        return new Query.Builder().multiMatch(searchQuery).build();
+    }
+
+    private void addFilters(BoolQuery.Builder queryBuilder, ProductSearchRequestDto request) {
+        if (hasText(request.getCategoryId())) {
+            queryBuilder.filter(exactMatch("categoryIds", request.getCategoryId()));
+        }
+        if (hasText(request.getBrand())) {
+            queryBuilder.filter(exactMatch("brand.keyword", request.getBrand().trim()));
+        }
+        if (request.getMinPrice() != null || request.getMaxPrice() != null) {
+            queryBuilder.filter(buildPriceRangeQuery(request.getMinPrice(), request.getMaxPrice()));
+        }
+    }
+
+    private Query buildPriceRangeQuery(BigDecimal minPrice, BigDecimal maxPrice) {
+        RangeQuery.Builder priceQuery = new RangeQuery.Builder().field("price");
+        if (minPrice != null) {
+            priceQuery.gte(JsonData.of(minPrice));
+        }
+        if (maxPrice != null) {
+            priceQuery.lte(JsonData.of(maxPrice));
+        }
+        return new Query.Builder().range(priceQuery.build()).build();
+    }
+
     private Query exactMatch(String field, String value) {
         TermQuery termQuery = new TermQuery.Builder().field(field).value(value).build();
         return new Query.Builder().term(termQuery).build();
     }
 
     private List<SortOptions> buildSort(ProductSearchRequestDto request) {
-        List<SortOptions> sorts = new ArrayList<>();
+        SortOptions primarySort = resolveSort(request);
+        return List.of(primarySort, fieldSort("id", SortOrder.Asc));
+    }
+
+    private SortOptions resolveSort(ProductSearchRequestDto request) {
         String sort = request.getSort();
         if (sort == null) {
             throw new IllegalArgumentException("Invalid sort value");
         }
+
         switch (sort) {
             case "relevance":
                 if (hasText(request.getKeyword())) {
-                    sorts.add(new SortOptions.Builder()
-                            .score(new ScoreSort.Builder().order(SortOrder.Desc).build()).build());
-                } else {
-                    sorts.add(fieldSort("name.keyword", SortOrder.Asc));
+                    return new SortOptions.Builder()
+                            .score(new ScoreSort.Builder().order(SortOrder.Desc).build()).build();
                 }
-                break;
+                return fieldSort("name.keyword", SortOrder.Asc);
             case "priceAsc":
-                sorts.add(fieldSort("price", SortOrder.Asc));
-                break;
+                return fieldSort("price", SortOrder.Asc);
             case "priceDesc":
-                sorts.add(fieldSort("price", SortOrder.Desc));
-                break;
+                return fieldSort("price", SortOrder.Desc);
             case "nameAsc":
-                sorts.add(fieldSort("name.keyword", SortOrder.Asc));
-                break;
+                return fieldSort("name.keyword", SortOrder.Asc);
             case "nameDesc":
-                sorts.add(fieldSort("name.keyword", SortOrder.Desc));
-                break;
+                return fieldSort("name.keyword", SortOrder.Desc);
             case "brandAsc":
-                sorts.add(fieldSort("brand.keyword", SortOrder.Asc));
-                break;
+                return fieldSort("brand.keyword", SortOrder.Asc);
             case "brandDesc":
-                sorts.add(fieldSort("brand.keyword", SortOrder.Desc));
-                break;
+                return fieldSort("brand.keyword", SortOrder.Desc);
             default:
                 throw new IllegalArgumentException("Invalid sort value");
         }
-        sorts.add(fieldSort("id", SortOrder.Asc));
-        return sorts;
     }
 
     private SortOptions fieldSort(String field, SortOrder order) {

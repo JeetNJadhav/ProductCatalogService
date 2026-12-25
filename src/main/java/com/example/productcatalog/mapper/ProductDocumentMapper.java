@@ -44,14 +44,21 @@ public class ProductDocumentMapper {
             if (image.getUrl() == null || image.getUrl().isBlank()) {
                 continue;
             }
-            if (selectedImage == null
-                    || (image.isPrimary() && !selectedImage.isPrimary())
-                    || (image.isPrimary() == selectedImage.isPrimary()
-                        && image.getDisplayOrder() < selectedImage.getDisplayOrder())) {
+            if (isPreferredImage(image, selectedImage)) {
                 selectedImage = image;
             }
         }
         return selectedImage;
+    }
+
+    private boolean isPreferredImage(ProductImageDto image, ProductImageDto selectedImage) {
+        if (selectedImage == null) {
+            return true;
+        }
+        if (image.isPrimary() != selectedImage.isPrimary()) {
+            return image.isPrimary();
+        }
+        return image.getDisplayOrder() < selectedImage.getDisplayOrder();
     }
 
     public ProductSummaryDto toSummary(ProductDocument document) {

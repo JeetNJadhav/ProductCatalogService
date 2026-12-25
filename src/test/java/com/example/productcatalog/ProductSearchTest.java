@@ -108,6 +108,41 @@ class ProductSearchTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void searchWithoutKeywordUsesNameSortingAndNoFilters() {
+        SearchHits<ProductDocument> hits = mock(SearchHits.class);
+        List<SearchHit<ProductDocument>> emptyHits = List.of();
+        when(hits.iterator()).thenReturn(emptyHits.iterator());
+        when(operations.search(any(NativeQuery.class), eq(ProductDocument.class))).thenReturn(hits);
+
+        ProductSearchResponseDto response = service.searchProducts(new ProductSearchRequestDto());
+        ArgumentCaptor<NativeQuery> captor = ArgumentCaptor.forClass(NativeQuery.class);
+        verify(operations).search(captor.capture(), eq(ProductDocument.class));
+
+        NativeQuery query = captor.getValue();
+        assertTrue(query.getQuery().bool().must().get(0).isMatchAll());
+        assertTrue(query.getQuery().bool().filter().isEmpty());
+        assertEquals("name.keyword", query.getSortOptions().get(0).field().field());
+        assertEquals("id", query.getSortOptions().get(1).field().field());
+        assertTrue(response.getProducts().isEmpty());
+        assertEquals(0, response.getTotalPages());
+    }
+
+    @Test
+    void rejectsInvalidPageWindowNegativePriceAndCategory() {
+        ProductSearchRequestDto request = new ProductSearchRequestDto();
+        request.setPage(500);
+        assertThrows(IllegalArgumentException.class, () -> service.searchProducts(request));
+        request.setPage(0);
+        request.setMaxPrice(new BigDecimal("-1"));
+        assertThrows(IllegalArgumentException.class, () -> service.searchProducts(request));
+        request.setMaxPrice(null);
+        request.setCategoryId("invalid");
+        assertThrows(IllegalArgumentException.class, () -> service.searchProducts(request));
+        verifyNoInteractions(operations);
+    }
+
+    @Test
     void invalidParametersAreRejectedBeforeSearch() {
         ProductSearchRequestDto request = new ProductSearchRequestDto();
         request.setSize(101);

@@ -66,19 +66,11 @@ public class ProductIndexingService {
     // Run during a maintenance window without concurrent product mutations.
     // Read and map MySQL data before deleting the old projection.
     public int rebuildIndex() {
-        List<ProductDocument> documents = new ArrayList<>();
-        for (ProductDto product : productService.getAllProducts()) {
-            documents.add(productDocumentMapper.toDocument(product));
-        }
+        List<ProductDocument> documents = loadProductDocuments();
 
         try {
             IndexOperations indexOperations = elasticsearchOperations.indexOps(ProductDocument.class);
-            if (indexOperations.exists() && !indexOperations.delete()) {
-                throw new SearchUnavailableException("Unable to delete the existing products index.");
-            }
-            if (!indexOperations.createWithMapping()) {
-                throw new SearchUnavailableException("Unable to create the products index.");
-            }
+            recreateIndex(indexOperations);
             if (!documents.isEmpty()) {
                 elasticsearchOperations.save(documents);
             }
@@ -89,6 +81,23 @@ public class ProductIndexingService {
                     exception);
             throw new SearchUnavailableException("Product index rebuild failed. Retry after resolving the error.",
                     exception);
+        }
+    }
+
+    private List<ProductDocument> loadProductDocuments() {
+        List<ProductDocument> documents = new ArrayList<>();
+        for (ProductDto product : productService.getAllProducts()) {
+            documents.add(productDocumentMapper.toDocument(product));
+        }
+        return documents;
+    }
+
+    private void recreateIndex(IndexOperations indexOperations) {
+        if (indexOperations.exists() && !indexOperations.delete()) {
+            throw new SearchUnavailableException("Unable to delete the existing products index.");
+        }
+        if (!indexOperations.createWithMapping()) {
+            throw new SearchUnavailableException("Unable to create the products index.");
         }
     }
 }
