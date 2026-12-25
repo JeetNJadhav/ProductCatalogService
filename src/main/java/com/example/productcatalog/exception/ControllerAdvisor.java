@@ -2,10 +2,13 @@ package com.example.productcatalog.exception;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+
+import java.sql.SQLException;
 
 @RestControllerAdvice
 public class ControllerAdvisor {
@@ -32,6 +35,18 @@ public class ControllerAdvisor {
     public ResponseEntity<String> handleProductSourceUnavailableException(ProductSourceUnavailableException exception) {
         log.warn("Product source unavailable", exception);
         return new ResponseEntity<>(exception.getMessage(), HttpStatus.BAD_GATEWAY);
+    }
+
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<String> handleDataIntegrityViolationException(
+            DataIntegrityViolationException exception) {
+        Throwable cause = exception.getMostSpecificCause();
+
+        if (cause instanceof SQLException sqlException && sqlException.getErrorCode() == 1062) {
+            return new ResponseEntity<>("Duplicate entry already exists", HttpStatus.CONFLICT);
+        }
+
+        return handleRuntimeException(exception);
     }
 
     @ExceptionHandler(RuntimeException.class)

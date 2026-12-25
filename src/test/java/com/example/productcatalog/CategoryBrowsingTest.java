@@ -14,7 +14,6 @@ import com.example.productcatalog.repository.CategoryRepository;
 import com.example.productcatalog.repository.ProductRepository;
 import com.example.productcatalog.services.CategoryService;
 import com.example.productcatalog.services.DbProductService;
-import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -48,7 +47,7 @@ class CategoryBrowsingTest {
         request.setSlug("phones");
         Category saved = mapper.toEntity(request);
         saved.setId(UUID.randomUUID());
-        when(categories.saveAndFlush(any(Category.class))).thenReturn(saved);
+        when(categories.save(any(Category.class))).thenReturn(saved);
         when(categories.findAll()).thenReturn(List.of(saved));
 
         ResponseEntity<CategoryDto> response = categoryController.addCategory(request);
@@ -80,18 +79,24 @@ class CategoryBrowsingTest {
     }
 
     @Test
-    void concurrentSlugConflictIsHandledWithoutMaskingOtherDatabaseErrors() {
-        CategoryDto request = new CategoryDto();
-        request.setName("Phones");
-        request.setSlug("phones");
-        ConstraintViolationException duplicate = new ConstraintViolationException(
-                "Duplicate entry", new SQLException(), "category.uk_category_slug");
-        when(categories.saveAndFlush(any(Category.class)))
-                .thenThrow(new DataIntegrityViolationException("Duplicate slug", duplicate))
-                .thenThrow(new DataIntegrityViolationException("Other constraint"));
+    void mysqlDuplicateKeyReturnsConflict() {
+        SQLException duplicate = new SQLException("Duplicate entry", "23000", 1062);
+        DataIntegrityViolationException exception = new DataIntegrityViolationException("Insert failed", duplicate);
 
-        assertThrows(DuplicateCategorySlugException.class, () -> categoryController.addCategory(request));
-        assertThrows(DataIntegrityViolationException.class, () -> categoryController.addCategory(request));
+        ResponseEntity<String> response = new ControllerAdvisor().handleDataIntegrityViolationException(exception);
+
+        assertEquals(HttpStatus.CONFLICT, response.getStatusCode());
+        assertEquals("Duplicate entry already exists", response.getBody());
+    }
+
+    @Test
+    void otherIntegrityErrorsKeepTheExistingFallback() {
+        SQLException foreignKey = new SQLException("Foreign key violation", "23000", 1452);
+        DataIntegrityViolationException exception = new DataIntegrityViolationException("Insert failed", foreignKey);
+
+        ResponseEntity<String> response = new ControllerAdvisor().handleDataIntegrityViolationException(exception);
+
+        assertEquals(HttpStatus.INTERNAL_SERVER_ERROR, response.getStatusCode());
     }
 
     @Test

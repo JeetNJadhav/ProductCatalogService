@@ -5,8 +5,6 @@ import com.example.productcatalog.exception.DuplicateCategorySlugException;
 import com.example.productcatalog.mapper.CategoryMapper;
 import com.example.productcatalog.models.Category;
 import com.example.productcatalog.repository.CategoryRepository;
-import org.hibernate.exception.ConstraintViolationException;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -41,19 +39,8 @@ public class CategoryService implements ICategoryService {
 
         Category category = categoryMapper.toEntity(categoryDto);
         category.setSlug(slug);
-        try {
-            // Flush here so a concurrent insert can be reported as the same conflict.
-            Category savedCategory = categoryRepository.saveAndFlush(category);
-            return categoryMapper.toDto(savedCategory);
-        } catch (DataIntegrityViolationException exception) {
-            if (exception.getCause() instanceof ConstraintViolationException violation) {
-                String constraint = violation.getConstraintName();
-                if ("uk_category_slug".equals(constraint) || "category.uk_category_slug".equals(constraint)) {
-                    throw new DuplicateCategorySlugException();
-                }
-            }
-            throw exception;
-        }
+        Category savedCategory = categoryRepository.save(category);
+        return categoryMapper.toDto(savedCategory);
     }
 
     @Override
