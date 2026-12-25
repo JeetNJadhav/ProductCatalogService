@@ -32,7 +32,11 @@ public class ProductController {
     }
 
     @GetMapping
-    public ResponseEntity<List<ProductDto>> getAllProducts() {
+    public ResponseEntity<List<ProductDto>> getAllProducts(
+            @RequestParam(name = "categoryId", required = false) String categoryId) {
+        if (categoryId != null) {
+            return ResponseEntity.ok(productService.getProductsByCategoryId(categoryId));
+        }
         return ResponseEntity.ok(productService.getAllProducts());
     }
 

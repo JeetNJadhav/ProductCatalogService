@@ -17,6 +17,7 @@ public class Category extends BaseModel{
 
     private String imageUrl;
 
+    @Column(nullable = false, unique = true)
     private String slug;
 
     @ManyToOne(fetch = FetchType.LAZY)

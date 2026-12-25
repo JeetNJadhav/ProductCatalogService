@@ -23,6 +23,8 @@ public interface IProductService {
 
     List<ProductDto> getAllProducts();
 
+    List<ProductDto> getProductsByCategoryId(String categoryId);
+
     List<ProductDto> getAllProductsById(List<String> productIds);
 
     ProductDto addProduct(ProductDto product);
