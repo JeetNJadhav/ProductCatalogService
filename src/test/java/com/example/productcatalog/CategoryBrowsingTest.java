@@ -10,6 +10,8 @@ import com.example.productcatalog.mapper.CategoryMapper;
 import com.example.productcatalog.mapper.ProductMapper;
 import com.example.productcatalog.models.Category;
 import com.example.productcatalog.models.Product;
+import com.example.productcatalog.models.State;
+import org.springframework.context.ApplicationEventPublisher;
 import com.example.productcatalog.repository.CategoryRepository;
 import com.example.productcatalog.repository.ProductRepository;
 import com.example.productcatalog.services.CategoryService;
@@ -38,7 +40,7 @@ class CategoryBrowsingTest {
     private final CategoryController categoryController =
             new CategoryController(new CategoryService(categories, mapper));
     private final ProductController productController =
-            new ProductController(new DbProductService(products, categories, new ProductMapper(mapper)));
+            new ProductController(new DbProductService(products, categories, new ProductMapper(mapper), mock(ApplicationEventPublisher.class)));
 
     @Test
     void createAndListReturnTheSavedCategoryId() {
@@ -101,7 +103,7 @@ class CategoryBrowsingTest {
 
     @Test
     void missingFilterReturnsAllProducts() {
-        when(products.findAll()).thenReturn(List.of(new Product(), new Product()));
+        when(products.findAllByStateNot(State.DELETED)).thenReturn(List.of(new Product(), new Product()));
         assertEquals(2, productController.getAllProducts(null).getBody().size());
     }
 
@@ -112,7 +114,7 @@ class CategoryBrowsingTest {
         Product phone = new Product();
         phone.setName("Phone");
         phone.getCategories().add(category);
-        when(products.findByCategories_Id(category.getId())).thenReturn(List.of(phone));
+        when(products.findByCategories_IdAndStateNot(category.getId(), State.DELETED)).thenReturn(List.of(phone));
 
         List<ProductDto> result = productController.getAllProducts(category.getId().toString()).getBody();
         assertEquals(1, result.size());
