@@ -10,6 +10,7 @@ import java.util.List;
 @Getter
 @Setter
 @Entity
+@Table(uniqueConstraints = @UniqueConstraint(name = "uk_category_slug", columnNames = "slug"))
 public class Category extends BaseModel{
     private String name;
 
@@ -17,6 +18,7 @@ public class Category extends BaseModel{
 
     private String imageUrl;
 
+    @Column(nullable = false)
     private String slug;
 
     @ManyToOne(fetch = FetchType.LAZY)

@@ -4,6 +4,8 @@ import com.example.productcatalog.controllers.CategoryController;
 import com.example.productcatalog.controllers.ProductController;
 import com.example.productcatalog.dtos.CategoryDto;
 import com.example.productcatalog.dtos.ProductDto;
+import com.example.productcatalog.exception.ControllerAdvisor;
+import com.example.productcatalog.exception.DuplicateCategorySlugException;
 import com.example.productcatalog.mapper.CategoryMapper;
 import com.example.productcatalog.mapper.ProductMapper;
 import com.example.productcatalog.models.Category;
@@ -12,10 +14,13 @@ import com.example.productcatalog.repository.CategoryRepository;
 import com.example.productcatalog.repository.ProductRepository;
 import com.example.productcatalog.services.CategoryService;
 import com.example.productcatalog.services.DbProductService;
+import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 
+import java.sql.SQLException;
 import java.util.List;
 import java.util.UUID;
 
@@ -40,15 +45,53 @@ class CategoryBrowsingTest {
     void createAndListReturnTheSavedCategoryId() {
         CategoryDto request = new CategoryDto();
         request.setName("Phones");
+        request.setSlug("phones");
         Category saved = mapper.toEntity(request);
         saved.setId(UUID.randomUUID());
-        when(categories.save(any(Category.class))).thenReturn(saved);
+        when(categories.saveAndFlush(any(Category.class))).thenReturn(saved);
         when(categories.findAll()).thenReturn(List.of(saved));
 
         ResponseEntity<CategoryDto> response = categoryController.addCategory(request);
         assertEquals(HttpStatus.CREATED, response.getStatusCode());
         assertEquals(saved.getId(), response.getBody().getId());
         assertEquals(saved.getId(), categoryController.getAllCategories().getBody().get(0).getId());
+    }
+
+    @Test
+    void missingAndBlankSlugsAreRejectedBeforeSaving() {
+        CategoryDto request = new CategoryDto();
+        request.setName("Phones");
+        assertThrows(IllegalArgumentException.class, () -> categoryController.addCategory(request));
+        request.setSlug("  ");
+        assertThrows(IllegalArgumentException.class, () -> categoryController.addCategory(request));
+        verifyNoInteractions(categories);
+    }
+
+    @Test
+    void duplicateSlugWithDifferentNameReturnsConflict() {
+        CategoryDto request = new CategoryDto();
+        request.setName("Mobile devices");
+        request.setSlug(" phones ");
+        when(categories.existsBySlug("phones")).thenReturn(true);
+
+        DuplicateCategorySlugException exception = assertThrows(DuplicateCategorySlugException.class,
+                () -> categoryController.addCategory(request));
+        assertEquals(HttpStatus.CONFLICT, new ControllerAdvisor().handleDuplicateCategorySlug(exception).getStatusCode());
+    }
+
+    @Test
+    void concurrentSlugConflictIsHandledWithoutMaskingOtherDatabaseErrors() {
+        CategoryDto request = new CategoryDto();
+        request.setName("Phones");
+        request.setSlug("phones");
+        ConstraintViolationException duplicate = new ConstraintViolationException(
+                "Duplicate entry", new SQLException(), "category.uk_category_slug");
+        when(categories.saveAndFlush(any(Category.class)))
+                .thenThrow(new DataIntegrityViolationException("Duplicate slug", duplicate))
+                .thenThrow(new DataIntegrityViolationException("Other constraint"));
+
+        assertThrows(DuplicateCategorySlugException.class, () -> categoryController.addCategory(request));
+        assertThrows(DataIntegrityViolationException.class, () -> categoryController.addCategory(request));
     }
 
     @Test
