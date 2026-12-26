@@ -2,15 +2,19 @@ package com.example.productcatalog.services;
 
 import com.example.productcatalog.dtos.CategoryDto;
 import com.example.productcatalog.dtos.ProductDto;
+import com.example.productcatalog.events.ProductSavedEvent;
+import com.example.productcatalog.events.ProductDeletedEvent;
 import com.example.productcatalog.exception.InvalidProductIdException;
 import com.example.productcatalog.exception.ProductNotFoundException;
 import com.example.productcatalog.mapper.ProductMapper;
 import com.example.productcatalog.models.Category;
 import com.example.productcatalog.models.Product;
+import com.example.productcatalog.models.State;
 import com.example.productcatalog.repository.CategoryRepository;
 import com.example.productcatalog.repository.ProductRepository;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
@@ -32,15 +36,18 @@ public class DbProductService implements IProductService {
     private final ProductRepository productRepository;
     private final CategoryRepository categoryRepository;
     private final ProductMapper productMapper;
+    private final ApplicationEventPublisher eventPublisher;
 
     public DbProductService(
             ProductRepository productRepository,
             CategoryRepository categoryRepository,
-            ProductMapper productMapper
+            ProductMapper productMapper,
+            ApplicationEventPublisher eventPublisher
     ) {
         this.productRepository = productRepository;
         this.categoryRepository = categoryRepository;
         this.productMapper = productMapper;
+        this.eventPublisher = eventPublisher;
     }
 
     // Read methods run inside a read-only transaction so the lazy collections
@@ -55,7 +62,7 @@ public class DbProductService implements IProductService {
     @Override
     @Transactional(readOnly = true)
     public List<ProductDto> getAllProducts() {
-        return toDtos(productRepository.findAll());
+        return toDtos(productRepository.findAllByStateNot(State.DELETED));
     }
 
     @Override
@@ -67,7 +74,7 @@ public class DbProductService implements IProductService {
         } catch (IllegalArgumentException exception) {
             throw new IllegalArgumentException("Invalid category ID");
         }
-        return toDtos(productRepository.findByCategories_Id(categoryUuid));
+        return toDtos(productRepository.findByCategories_IdAndStateNot(categoryUuid, State.DELETED));
     }
 
     @Override
@@ -77,7 +84,7 @@ public class DbProductService implements IProductService {
         for (String productId : productIds) {
             uuids.add(toUuid(productId));
         }
-        return toDtos(productRepository.findAllById(uuids));
+        return toDtos(productRepository.findByIdInAndStateNot(uuids, State.DELETED));
     }
 
     @Override
@@ -87,7 +94,9 @@ public class DbProductService implements IProductService {
         productMapper.copyToEntity(productDto, product);
         product.setCategories(resolveCategories(productDto.getCategories()));
 
-        return productMapper.toDto(productRepository.save(product));
+        ProductDto savedProduct = productMapper.toDto(productRepository.save(product));
+        eventPublisher.publishEvent(new ProductSavedEvent(savedProduct));
+        return savedProduct;
     }
 
     @Override
@@ -97,21 +106,22 @@ public class DbProductService implements IProductService {
         productMapper.copyToEntity(productDto, product);
         product.setCategories(resolveCategories(productDto.getCategories()));
 
-        return productMapper.toDto(productRepository.save(product));
+        ProductDto savedProduct = productMapper.toDto(productRepository.save(product));
+        eventPublisher.publishEvent(new ProductSavedEvent(savedProduct));
+        return savedProduct;
     }
 
     @Override
     @Transactional
     public void deleteProductById(String id) {
-        UUID productId = toUuid(id);
-        if (!productRepository.existsById(productId)) {
-            throw new ProductNotFoundException(productId);
-        }
-        productRepository.deleteById(productId);
+        Product product = findProduct(toUuid(id));
+        product.setState(State.DELETED);
+        productRepository.save(product);
+        eventPublisher.publishEvent(new ProductDeletedEvent(product.getId().toString()));
     }
 
     private Product findProduct(UUID productId) {
-        return productRepository.findById(productId)
+        return productRepository.findByIdAndStateNot(productId, State.DELETED)
                 .orElseThrow(() -> new ProductNotFoundException(productId));
     }
 
