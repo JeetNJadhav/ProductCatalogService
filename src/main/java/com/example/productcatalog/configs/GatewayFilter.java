@@ -34,8 +34,9 @@ public class GatewayFilter extends OncePerRequestFilter {
                                     FilterChain chain) throws ServletException, IOException {
         String path = request.getServletPath();
         String method = request.getMethod();
-        if (("GET".equals(method) || "HEAD".equals(method))
-                && path.matches("/(products(/[a-zA-Z0-9_-]+)?|categories)")) {
+        boolean batch = "POST".equals(method) && "/products/by-ids".equals(path);
+        if (batch || (("GET".equals(method) || "HEAD".equals(method))
+                && path.matches("/(products(/[a-zA-Z0-9_-]+)?|categories)"))) {
             chain.doFilter(request, response);
             return;
         }
@@ -50,8 +51,7 @@ public class GatewayFilter extends OncePerRequestFilter {
 
         String roles = request.getHeader("X-User-Roles");
         boolean admin = roles != null && Arrays.asList(roles.split(",")).contains("ROLE_ADMIN");
-        boolean lookup = "POST".equals(method) && "/products/by-ids".equals(path);
-        if (!lookup && !admin) {
+        if (!admin) {
             response.setStatus(403);
             return;
         }
